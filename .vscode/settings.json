@@ -1,0 +1,126 @@
+{
+  // ==========================================
+  // LaTeX Workshop - Configurações de Compilação
+  // ==========================================
+  // Compilar automaticamente ao salvar o arquivo .tex
+  "latex-workshop.latex.autoBuild.run": "onSave",
+
+  // Forçar o uso da primeira receita como padrão
+  "latex-workshop.latex.recipe.default": "first",
+
+  // Não exibir avisos secundários como pop-up de erro
+  "latex-workshop.message.warning.show": false,
+
+  // Ferramentas de compilação
+  "latex-workshop.latex.tools": [
+    {
+      "name": "pdflatex",
+      "command": "pdflatex",
+      "args": [
+        "-synctex=1",
+        "-interaction=nonstopmode",
+        "-file-line-error",
+        "%DOC%"
+      ],
+      "env": {}
+    },
+    {
+      "name": "bibtex",
+      "command": "bibtex",
+      "args": [
+        "%DOCFILE%"
+      ],
+      "env": {}
+    },
+    {
+      "name": "xelatex",
+      "command": "xelatex",
+      "args": [
+        "-synctex=1",
+        "-interaction=nonstopmode",
+        "-file-line-error",
+        "%DOC%"
+      ],
+      "env": {}
+    }
+  ],
+
+  // Receitas de compilação
+  // IMPORTANTE: A primeira receita é a padrão.
+  // Como conference_101719.tex usa referências embutidas (\begin{thebibliography}),
+  // NÃO se deve rodar o bibtex por padrão (pois o bibtex falha quando não há arquivo .bib).
+  "latex-workshop.latex.recipes": [
+    {
+      "name": "pdflatex × 2 (Padrão para thebibliography)",
+      "tools": [
+        "pdflatex",
+        "pdflatex"
+      ]
+    },
+    {
+      "name": "pdflatex (Rápido - 1 passada)",
+      "tools": [
+        "pdflatex"
+      ]
+    },
+    {
+      "name": "pdflatex ➞ bibtex ➞ pdflatex × 2 (Para projetos com arquivo .bib)",
+      "tools": [
+        "pdflatex",
+        "bibtex",
+        "pdflatex",
+        "pdflatex"
+      ]
+    },
+    {
+      "name": "xelatex",
+      "tools": [
+        "xelatex"
+      ]
+    }
+  ],
+
+  // ==========================================
+  // Visualizador de PDF (Preview integrado)
+  // ==========================================
+  "latex-workshop.view.pdf.viewer": "tab",
+  "latex-workshop.synctex.afterBuild.enabled": true,
+
+  // ==========================================
+  // Limpeza de arquivos auxiliares
+  // ==========================================
+  "latex-workshop.latex.clean.subfolder.enabled": true,
+  "latex-workshop.latex.clean.fileTypes": [
+    "*.aux",
+    "*.bbl",
+    "*.blg",
+    "*.idx",
+    "*.ind",
+    "*.lof",
+    "*.lot",
+    "*.out",
+    "*.toc",
+    "*.fls",
+    "*.log",
+    "*.fdb_latexmk"
+  ],
+
+  // ==========================================
+  // Editor & Ortografia
+  // ==========================================
+  "cSpell.language": "pt,pt_BR,en,en-US",
+  "cSpell.enabledLanguageIds": [
+    "latex",
+    "bibtex",
+    "markdown",
+    "plaintext"
+  ],
+  "[latex]": {
+    "editor.wordWrap": "on",
+    "editor.quickSuggestions": {
+      "other": true,
+      "comments": true,
+      "strings": true
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# LaTeX auxiliary files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+
+# OS generated
+.DS_Store
+Thumbs.db
+
+# Arquivos do template IEEE e documentos auxiliares fora da entrega
+IEEEtran_HOWTO.pdf
+fig1.png
+metodologia_separacao_violao_guitarra.pdf
+
+# Dataset local (baixado automaticamente via streaming na Seção 1 do notebook)
+slakh2100_guitar_stems_16k/
+
+slakh2100_guitar_stems_16k/

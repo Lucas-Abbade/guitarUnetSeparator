@@ -1,0 +1,57 @@
+{
+  "dataset": "Slakh2100-redux",
+  "evaluation_split": "test",
+  "best_epoch": 28,
+  "best_val_loss": 0.20808176636695863,
+  "separation_si_sdr_db": {
+    "violao_geral": {
+      "n": 167,
+      "mean": 13.536995111022167,
+      "std": 15.035355823093463
+    },
+    "guitarra_geral": {
+      "n": 168,
+      "mean": 15.046975232483376,
+      "std": 18.86510123519462
+    },
+    "violao_polifonico_1_1": {
+      "n": 135,
+      "mean": 7.7040986413205115,
+      "std": 6.665870871796976
+    },
+    "guitarra_polifonico_1_1": {
+      "n": 135,
+      "mean": 8.735521189592502,
+      "std": 13.410357332974902
+    },
+    "violao_solo_1_0": {
+      "n": 32,
+      "mean": 38.14452709257603,
+      "std": 15.596205109335042
+    },
+    "guitarra_solo_0_1": {
+      "n": 33,
+      "mean": 40.86655995340058,
+      "std": 15.700457070976144
+    }
+  },
+  "classification": {
+    "exact_match_accuracy": 0.89,
+    "per_class": {
+      "Violão": {
+        "accuracy": 0.94,
+        "precision": 1.0,
+        "recall": 0.9302325581395349,
+        "f1_score": 0.963855421686747,
+        "support": 172
+      },
+      "Guitarra": {
+        "accuracy": 0.94,
+        "precision": 0.9764705882352941,
+        "recall": 0.9540229885057471,
+        "f1_score": 0.9651162790697675,
+        "support": 174
+      }
+    }
+  }
+}

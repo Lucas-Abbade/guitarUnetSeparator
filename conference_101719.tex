@@ -1,0 +1,295 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+% Pacotes para codificação, idioma português e formatação
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+
+% Pacotes matemáticos, gráficos, tabelas e citações
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{array}
+
+% Ajustes de tradução de rótulos padrão do template IEEEtran para Português
+\addto\captionsbrazilian{%
+  \renewcommand{\abstractname}{Resumo}%
+  \renewcommand{\IEEEkeywordsname}{Palavras-chave}%
+  \renewcommand{\refname}{Referências}%
+  \renewcommand{\figurename}{Fig.}%
+  \renewcommand{\tablename}{Tabela}%
+}
+\renewcommand{\IEEEkeywordsname}{Palavras-chave}
+
+\begin{document}
+
+% 1. Título
+\title{Separação e Classificação de Violão Acústico e Guitarra Elétrica em Áudio Polifônico Utilizando Redes Neurais Convolucionais}
+
+% 2. Autores
+\author{\IEEEauthorblockN{Lucas Abbade Gouveia Sebastião}
+\IEEEauthorblockA{\textit{Faculdade de Engenharia (FAENG)} \\
+\textit{Universidade Federal de Mato Grosso}\\
+Cuiabá, Brasil \\
+lucas.sebastiao@sou.ufmt.br}
+\and
+\IEEEauthorblockN{Lucas Belmonte Alves}
+\IEEEauthorblockA{\textit{Faculdade de Engenharia (FAENG)} \\
+\textit{Universidade Federal de Mato Grosso}\\
+Cuiabá, Brasil \\
+lucas.alves5@sou.ufmt.br}
+}
+
+\maketitle
+
+% 3. Resumo e Palavras-chave
+\begin{abstract}
+A evolução da inteligência artificial aplicada ao processamento de sinais musicais trouxe avanços importantes na análise automática, classificação e separação de faixas de áudio. Mesmo assim, quando vários instrumentos tocam ao mesmo tempo (áudio polifônico), separar sons com características parecidas continua sendo um problema difícil. Este trabalho propõe e avalia uma Rede Neural Convolucional do tipo U-Net 2D complexa multitarefa (\textit{GuitarSeparatorUNet}), feita para separar e classificar violão acústico e guitarra elétrica em misturas polifônicas. O modelo usa espectrogramas complexos de alta resolução via STFT ($N_{\text{FFT}}=2048$, $7{,}81\text{ Hz/bin}$) com compressão logarítmica que mantém a fase, estima Máscaras de Razão Complexa (\textit{cIRM}) e é treinado com uma função de perda perceptiva multirresolução junto de um ramo classificador no gargalo, usando 4.444 \textit{stems} da base \textit{Slakh2100-redux} sem vazamento de faixas entre treino, validação e teste. Para rodar em músicas completas sem precisar retreinar a rede, adicionou-se um pós-processamento estéreo que combina \textit{Shift Trick} determinístico e Filtro de Wiener Multicanal Estéreo (MWF $2\times 2$) com algoritmo EM exato. No teste cego ($n=200$), o modelo final alcançou SI-SDR polifônico de $9{,}47\text{ dB}$ no violão e $10{,}37\text{ dB}$ na guitarra (ganhos de $+1{,}77\text{ dB}$ e $+1{,}63\text{ dB}$ sobre o \textit{baseline}), SI-SDR geral de $15{,}18\text{ dB}$ e $15{,}74\text{ dB}$ ($39{,}25\text{ dB}$ e $37{,}69\text{ dB}$ em solos), \textit{Exact Match} de $90{,}00\%$ e F1 macro de $96{,}90\%$. O pós-processamento estéreo trouxe ganhos extras de até $+6{,}25\text{ dB}$ de SI-SDR quando os instrumentos têm posições diferentes no estéreo.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Separação de fontes sonoras, redes neurais convolucionais, U-Net complexa, cIRM, violão acústico, guitarra elétrica, filtro de Wiener multicanal, áudio polifônico.
+\end{IEEEkeywords}
+
+% 4. Introdução
+\section{Introdução}\label{sec:introducao}
+Com o passar das décadas, a inteligência artificial evoluiu rapidamente e chegou a várias áreas do conhecimento, incluindo a música. No começo, a IA era usada principalmente para recomendar músicas, mas hoje já consegue analisar o próprio sinal de áudio digital. Assim, modelos capazes de identificar, classificar e isolar faixas de instrumentos se tornaram ferramentas úteis para produção musical, transcrição automática, estudo e análise de arranjos.
+
+Entre os algoritmos de IA usados em áudio, destaca-se a Rede Neural Convolucional (CNN), que analisa o som a partir de representações em duas dimensões de tempo e frequência (como espectrogramas lineares ou Mel-espectrogramas em tarefas de classificação), permitindo mapear como as frequências mudam ao longo do tempo e reconhecer padrões locais de timbre. Embora a classificação de notas ou instrumentos isolados (monofônicos) já tenha taxas altas de acerto, na maior parte das músicas vários instrumentos tocam ao mesmo tempo (cenário polifônico). Para isolar cada instrumento nesse caso, é preciso usar técnicas de Separação de Fontes Sonoras (\textit{Audio Source Separation}, ASS), que dependem de representações espectrais reversíveis, como a STFT complexa, para reconstruir o áudio com boa qualidade de fase.
+
+Modelos genéricos de separação muito usados hoje, como o Demucs~\cite{defossez2021}, dividem uma música completa em quatro grupos (voz, bateria, baixo e outros) ou seis grupos (incluindo piano e guitarra), mas juntam violão e guitarra elétrica dentro de uma mesma faixa de saída. Diante disso, o objetivo deste trabalho é propor e avaliar uma arquitetura especialista baseada em U-Net 2D complexa multitarefa para separar e classificar sons de violão acústico e guitarra elétrica tocando juntos, podendo atuar tanto em misturas controladas quanto como uma segunda etapa após separadores genéricos.
+
+O restante do artigo está organizado assim: a Seção~\ref{sec:definicao} explica o problema e suas dificuldades; a Seção~\ref{sec:solucao} apresenta os dados, a arquitetura, o treinamento e o pós-processamento estéreo; a Seção~\ref{sec:resultados} mostra os resultados e a comparação entre experimentos; a Seção~\ref{sec:analises} analisa esses resultados, compara o contexto com a literatura e aponta limitações; e a Seção~\ref{sec:conclusoes} traz as conclusões.
+
+% 5. Definição do Problema
+\section{Definição do Problema}\label{sec:definicao}
+Separar violão acústico e guitarra elétrica é um problema bastante relevante, já que os dois instrumentos aparecem juntos no arranjo de muitas músicas de vários gêneros. Na prática, porém, essa tarefa traz três dificuldades técnicas principais:
+\begin{enumerate}
+  \item \textbf{Forte sobreposição de frequências:} os dois instrumentos tocam na mesma faixa de notas fundamentais (cerca de $82\text{ Hz}$ a $1{,}2\text{ kHz}$) e compartilham boa parte dos harmônicos até o limite de Nyquist ($8\text{ kHz}$ em $f_s = 16\text{ kHz}$).
+  \item \textbf{Detalhes sutis no timbre:} o que diferencia o violão da guitarra ao ouvido humano são detalhes finos do som, como o ataque rápido da palheta ou do dedilhado, a ressonância da caixa acústica nos médios-graves, o brilho dos harmônicos mais agudos ($2\text{--}8\text{ kHz}$), o decaimento natural da nota e a saturação ou distorção da guitarra elétrica.
+  \item \textbf{Interferência de fase em trechos simultâneos:} quando os dois tocam acordes juntos nas mesmas frequências, máscaras simples só de magnitude (que reaproveitam a fase bruta da mistura) costumam gerar som metálico e vazamento audível de um instrumento no outro.
+\end{enumerate}
+
+Além da sobreposição física, os separadores genéricos costumam agrupar os dois instrumentos em um único canal. Por isso, o problema foi montado como uma tarefa multitarefa: recebendo uma mistura $x(t) = s_v(t) + s_g(t)$ (ou uma faixa estéreo de guitarra vinda do Demucs), a rede precisa estimar ao mesmo tempo as formas de onda $\hat{s}_v(t)$ (violão acústico) e $\hat{s}_g(t)$ (guitarra elétrica) e o vetor de probabilidades $[p_v, p_g] \in [0, 1]^2$ indicando se cada instrumento está tocando (trechos polifônicos $[1,1]$ ou solos $[1,0]$ e $[0,1]$).
+
+% 6. Solução do Problema
+\section{Solução do Problema}\label{sec:solucao}
+Todo o sistema foi desenvolvido em Python com PyTorch e dividido em quatro etapas principais.
+
+\subsection{Base de Dados e Mixagem Dinâmica (Slakh2100-redux)}
+Os dados vêm da base pública \textit{Slakh2100-redux}~\cite{manilow2019}, formada por músicas multipista geradas a partir de arquivos MIDI reais com instrumentos virtuais de estúdio e metadados por faixa (\textit{stem}). Como o pacote completo compactado tem $104{,}3\text{ GB}$, foi criado um script de extração em \textit{streaming} direto da API do Zenodo (\texttt{tarfile} no modo \texttt{r|gz}), ignorando a pasta \texttt{omitted} (para evitar músicas repetidas) e salvando apenas os \textit{stems} de interesse já convertidos em memória para FLAC mono a $16\text{ kHz}$ (\texttt{PCM\_16}).
+
+Ao todo, foram extraídos $4.444$ \textit{stems} ($6{,}93\text{ GB}$ em disco) de $1.708$ músicas diferentes, mantendo as divisões oficiais da base: treino ($3.331$ \textit{stems} / $1.287$ faixas; $499$ com os dois instrumentos), validação ($724$ / $270$; $122$ com ambos) e teste cego ($389$ / $151$; $70$ com ambos). Verificações automáticas no código confirmaram $0\%$ de vazamento (nenhuma música repetida entre treino, validação e teste). Foram incluídos os programas General MIDI (GM) de Violão Acústico (GM 24 \textit{Nylon}, com $325$, e GM 25 \textit{Steel}, com $1.095$, somando $1.420$ \textit{stems}) e de Guitarra Elétrica (GM 26–31: \textit{Jazz}, \textit{Clean}, \textit{Muted}, \textit{Overdriven}, \textit{Distortion} e \textit{Harmonics}, somando $3.024$ \textit{stems}).
+
+Como \textit{stems} musicais costumam ter longas pausas em silêncio, a montagem das misturas é feita de forma dinâmica durante o treino (\textit{on-the-fly}): o código lê apenas trechos de $4{,}0\text{ s}$ ($64.000$ amostras) usando \textit{seek} no arquivo (\texttt{soundfile}), testando até $15$ posições aleatórias até encontrar um recorte com energia $\text{RMS} \ge 0{,}01$ (ou o trecho mais alto entre as tentativas). Cada amostra segue a proporção de $70\%$ polifônico ($[1,1]$), $15\%$ violão solo ($[1,0]$) e $15\%$ guitarra solo ($[0,1]$). Cada faixa ativa é normalizada pelo seu pico e multiplicada por um ganho aleatório $g \sim \mathcal{U}(0{,}5;\,0{,}9)$; se a soma ultrapassar $1{,}0$, reduz-se igualmente a mistura e os alvos para manter $x = s_v + s_g$ sem saturação (\textit{clipping}). O treino cria $2.000$ misturas novas por época, enquanto a validação ($200$, semente $+1000$) e o teste cego ($200$, semente $+5000$) usam combinações fixas para permitir comparação justa entre experimentos.
+
+\subsection{Representação STFT e Arquitetura (GuitarSeparatorUNet)}
+O áudio entra no domínio tempo-frequência por meio de uma STFT complexa com janela de Hann ($N_{\text{FFT}}=2048$, $H=512$, $f_s=16\text{ kHz}$), gerando $1.025$ faixas de frequência ($\Delta f = 7{,}81\text{ Hz/bin}$, ajudando a separar notas próximas entre $80$ e $400\text{ Hz}$) por $126$ quadros no tempo ($\Delta t = 32\text{ ms}$). Dentro da rede, monta-se uma entrada de $3$ canais que combina a amplitude em escala logarítmica com a direção de fase escalada por essa mesma energia:
+\begin{equation}\label{eq:input}
+X_{\text{in}} = \left[L,\; L\frac{\Re(X)}{|X|+\varepsilon},\; L\frac{\Im(X)}{|X|+\varepsilon}\right], \quad L = \log(1+|X|),
+\end{equation}
+onde $|X|=\sqrt{\Re(X)^2+\Im(X)^2+\varepsilon}$ e $\varepsilon=10^{-8}$. Multiplicar $(\cos\theta,\sin\theta)$ por $L$ reduz a diferença extrema entre graves e agudos, destaca harmônicos de $2\text{--}8\text{ kHz}$ e evita ruído aleatório de fase nas regiões silenciosas.
+
+A \textit{GuitarSeparatorUNet} é uma U-Net 2D convolucional complexa multitarefa inspirada em~\cite{jansson2017} e adaptada para estimar \textit{Complex Ideal Ratio Masks} (cIRM)~\cite{williamson2016}, somando $7.764.166$ parâmetros treináveis ($\approx 31{,}1\text{ MB}$ em \texttt{float32}). Cada nível usa um bloco \texttt{ConvBlock2D} com duas convoluções $3\times 3$ (\texttt{padding=1}, sem viés), \texttt{BatchNorm2d} e \texttt{LeakyReLU(0,2)}:
+\begin{enumerate}
+  \item \textbf{Codificador (4 níveis):} aumenta os canais de $3 \to 32 \to 64 \to 128 \to 256$, alternados com \texttt{MaxPool2d(2,2)}, reduzindo a grade de $1025\times 126$ até $64\times 7$ no gargalo.
+  \item \textbf{Gargalo e Classificador Multirrótulo:} bloco de $256 \to 512$ canais ligado a um ramo paralelo com \textit{pooling} médio global (\texttt{AdaptiveAvgPool2d}), \texttt{Dropout(0,3)} e camada linear ($512 \to 2$). Aplicando sigmoide na saída (limiar $0{,}5$), estima-se $[p_v, p_g] \in [0, 1]^2$, o que detecta quais instrumentos estão ativos e ajuda a organizar as características internas da rede.
+  \item \textbf{Decodificador e Saída cIRM:} quatro estágios simétricos com convoluções transpostas ($2\times 2$, passo $2$; $512 \to 256 \to 128 \to 64 \to 32$) e \textit{skip connections}, usando interpolação bilinear quando há diferença de $1$ pixel por causa das dimensões ímpares. A camada final \texttt{Conv2d($32\to 4$, $1\times 1$)} com ativação $2\tanh(\cdot)$ gera as máscaras complexas $M_j = M_{j,r} + i M_{j,i} \in [-2, 2] + i[-2, 2]$ ($j \in \{v,g\}$)~\cite{williamson2016}, permitindo corrigir fase e recuperar energia perdida por cancelamento entre os instrumentos. Cada fonte é obtida por $\hat{S}_j = M_j \odot X$ e convertida de volta ao tempo via \texttt{iSTFT}.
+\end{enumerate}
+
+\subsection{Função de Perda Perceptiva e Treinamento}
+Para evitar o som abafado ou metálico que costuma aparecer com erro L1 linear simples na magnitude, o modelo foi treinado por $60$ épocas usando uma perda perceptiva somada à perda de classificação:
+\begin{equation}\label{eq:loss}
+\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{RI}}^{(0{,}3)} + \mathcal{L}_{\text{MR-STFT}}^{(0{,}3)} + 5{,}0\,\mathcal{L}_{\text{wav}} + 0{,}1\,\mathcal{L}_{\text{BCE}},
+\end{equation}
+em que: (i) $\mathcal{L}_{\text{RI}}^{(0{,}3)}$ mede o erro L1 complexo após comprimir a amplitude sem alterar a fase, $S^{(0{,}3)} = S\,(|S|+\varepsilon)^{-0{,}7}$, deixando os harmônicos agudos mais visíveis na otimização; (ii) $\mathcal{L}_{\text{MR-STFT}}^{(0{,}3)}$ aplica a \textit{Multi-Resolution STFT Loss}~\cite{yamamoto2020} como média do L1 em $|S|^{0{,}3}$ com $N_{\text{FFT}} \in \{512, 1024, 2048\}$ ($H = N_{\text{FFT}}/4$); (iii) $5{,}0\,\mathcal{L}_{\text{wav}}$ calcula o erro L1 direto na forma de onda após a \texttt{iSTFT}, garantindo boa coerência temporal; e (iv) $0{,}1\,\mathcal{L}_{\text{BCE}}$ é a entropia cruzada binária com \textit{logits} sobre os rótulos $[y_v, y_g] \in \{0,1\}^2$.
+
+Foi usado o otimizador \texttt{AdamW} ($\eta_0=10^{-3}$, \textit{weight decay} $=10^{-4}$), \textit{batch} de tamanho $8$ ($250$ passos/época), limite de norma do gradiente em $5{,}0$ e agendador \texttt{ReduceLROnPlateau} (fator $0{,}5$, paciência $5$, mínimo $10^{-5}$), rodando em PyTorch 2.10 (CUDA 13.0) em uma GPU NVIDIA RTX 5060 ($8\text{ GB}$ VRAM). A taxa de aprendizado caiu automaticamente para $5\times 10^{-4}$ na época $56$, levando ao menor erro de validação ($0{,}4936$) na época $60$ sem sinais de sobreajuste, como mostra a Fig.~\ref{fig:loss}.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.88\columnwidth]{curva_loss.png}
+\caption{Curva de perda total (treino vs. validação) do modelo final (exp3) ao longo de 60 épocas, com redução da taxa de aprendizado na época 56 e mínimo de $0{,}4936$ na época 60.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Inferência Completa e Pós-Processamento Estéreo}
+Para separar músicas completas (ou \textit{stems} estéreo do Demucs~\cite{defossez2021}) sem retreinar a rede, o áudio passa por três etapas sobre o melhor \textit{checkpoint}:
+\begin{enumerate}
+  \item \textbf{Normalização global única:} toda a faixa é escalada por um único fator $g = 0{,}9/\max|x|$, mantendo intactos o balanço entre esquerda/direita (L/R) e a dinâmica da música.
+  \item \textbf{Shift Trick e Overlap-Add estéreo:} como as quatro camadas de \texttt{MaxPool2d(2)} tornam a rede sensível a pequenos deslocamentos no tempo (passo efetivo $\approx 0{,}512\text{ s}$), o áudio é processado em $S=4$ passagens deslocadas em $\{0, 125, 250, 375\}\text{ ms}$ (como no Demucs~\cite{defossez2021}, com preenchimento reflexivo à esquerda). Em cada passagem, os canais L e R rodam em paralelo em blocos de $4{,}0\text{ s}$ ($50\%$ de sobreposição) recombinados por \textit{Overlap-Add} com janela de Hann ($2{,}0\text{ s}$); no final, o deslocamento é desfeito e tira-se a média das $4$ saídas.
+  \item \textbf{Filtro de Wiener Multicanal Estéreo (MWF $2\times 2$):} implementado em PyTorch puro a partir do modelo Gaussiano local de covariância espacial com algoritmo EM exato~\cite{nugraha2016,stoter2019}. Usando a STFT da música inteira, calculam-se a potência $v_j(f,t)$ ($p=2{,}0$) e a matriz de covariância espacial normalizada $R_j(f) \propto \sum_t Y_j(f,t) Y_j(f,t)^H$. Como essa soma cobre a faixa toda, trechos em que cada instrumento toca sozinho ajudam a estimar com precisão a posição estéreo $R_j(f)$, reduzindo o vazamento quando ambos tocam juntos por meio da inversa exata $2\times 2$ com regularização de Tikhonov ($\lambda = 10^{-4}(m_{00}+m_{11}) + 10^{-8}$) e $3$ iterações EM. Se o áudio for mono ou \textit{dual-mono} ($\max|x_L - x_R| \le 10^{-4}$), o pipeline troca automaticamente para o filtro de Wiener complexo por canal.
+\end{enumerate}
+
+% 7. Resultados de Implementação
+\section{Resultados de Implementação}\label{sec:resultados}
+A qualidade da separação foi avaliada no conjunto de teste cego do \textit{Slakh2100-redux} ($n=200$) pela métrica \textit{Scale-Invariant Signal-to-Distortion Ratio} (SI-SDR, em dB)~\cite{leroux2019}, calculada apenas quando o instrumento alvo está ativo (soma absoluta $> 10^{-4}$). Para verificar o efeito real de cada melhoria, foram comparados três modelos no mesmo conjunto de teste: \textit{v1\_baseline} ($3\text{ s}$, $N_{\text{FFT}}=1024$, magnitude linear, máscara real, L1, $30$ ép.), \textit{exp2} ($3\text{ s}$, $N_{\text{FFT}}=2048$, entrada \texttt{log1p}, máscara real, L1, $30$ ép.) e o modelo final \textit{exp3} ($4\text{ s}$, $N_{\text{FFT}}=2048$, cIRM $3$ canais, perda perceptiva, $60$ ép.).
+
+A Fig.~\ref{fig:sisdr} mostra a evolução do SI-SDR na validação durante as $60$ épocas do \textit{exp3}, chegando a picos de $15{,}67\text{ dB}$ no violão e $13{,}33\text{ dB}$ na guitarra. A Tabela~\ref{tab:ablacao} resume a comparação entre os três modelos e a Tabela~\ref{tab:sisdr} detalha o desempenho do \textit{exp3} em cada tipo de trecho no teste cego.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.88\columnwidth]{curva_si_sdr.png}
+\caption{Evolução do SI-SDR na validação do modelo final (exp3) ao longo de 60 épocas, atingindo picos de $15{,}67\text{ dB}$ no violão e $13{,}33\text{ dB}$ na guitarra.}
+\label{fig:sisdr}
+\end{figure}
+
+Na Fig.~\ref{fig:sisdr}, o SI-SDR oscila perto de $0\text{ dB}$ no início enquanto a rede ajusta magnitude e fase da cIRM, fica em torno de $10\text{ dB}$ na época $30$ e ganha mais de $4\text{ dB}$ até a época $60$ ($15{,}53\text{ dB}$ no violão e $13{,}33\text{ dB}$ na guitarra), estabilizando após a queda da taxa de aprendizado na época $56$.
+
+\begin{table}[!htb]
+\centering
+\caption{Comparação entre os Experimentos (Estudo de Ablação) no Teste Cego ($n=200$, Valores de Violão / Guitarra).}
+\label{tab:ablacao}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{lccc}
+\hline
+\textbf{Métrica (V / G)} & \textbf{v1 (28/30)} & \textbf{exp2 (29/30)} & \textbf{exp3 (60/60)} \\
+\hline
+SI-SDR Poli. $[1,1]$ (dB) & $7{,}70$ / $8{,}74$ & $7{,}02$ / $8{,}04$ & $\mathbf{9{,}47}$ / $\mathbf{10{,}37}$ \\
+SI-SDR Geral (dB) & $13{,}54$ / $15{,}05$ & $12{,}60$ / $13{,}97$ & $\mathbf{15{,}18}$ / $\mathbf{15{,}74}$ \\
+F1-Score ($\%$) & $96{,}39$ / $96{,}51$ & $\mathbf{97{,}92}$ / $95{,}04$ & $\mathbf{97{,}92}$ / $95{,}88$ \\
+Exact Match ($\%$) & $89{,}00$ & $88{,}00$ & $\mathbf{90{,}00}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering
+\caption{Desempenho da U-Net Final (exp3) no Teste Cego ($n=200$).}
+\label{tab:sisdr}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcc}
+\hline
+\textbf{Subconjunto / Alvo} & \textbf{SI-SDR Médio $\pm$ DP (dB)} & \textbf{Amostras ($n$)} \\
+\hline
+Violão Acústico (Geral) & $15{,}18 \pm 14{,}30$ & 167 \\
+Guitarra Elétrica (Geral) & $15{,}74 \pm 16{,}63$ & 168 \\
+Violão Polifônico $[1,1]$ & $9{,}47 \pm 6{,}68$ & 135 \\
+Guitarra Polifônica $[1,1]$ & $10{,}37 \pm 13{,}05$ & 135 \\
+Violão Solo $[1,0]$ & $39{,}25 \pm 12{,}74$ & 32 \\
+Guitarra Solo $[0,1]$ & $37{,}69 \pm 10{,}55$ & 33 \\
+\hline
+\end{tabular}
+\end{table}
+
+\newpage
+Os resultados do classificador multirrótulo estão na Tabela~\ref{tab:cls} e nas matrizes de confusão da Fig.~\ref{fig:cm}, com taxa de \textit{Exact Match} de $\mathbf{90{,}00\%}$. O suporte da classificação ($172$ para violão e $174$ para guitarra) é um pouco maior que o número de amostras ativas de SI-SDR na Tabela~\ref{tab:sisdr} ($167$ e $168$) porque $5$ trechos de violão e $6$ de guitarra tinham energia total $\le 10^{-4}$ mesmo após $15$ sorteios via \textit{seek}. Esses recortes quase sem som ficam fora do SI-SDR, mas continuam marcados como positivos nos rótulos, o que explica boa parte dos falsos negativos ($7$ no violão e $11$ na guitarra).
+
+\begin{table}[!htb]
+\centering
+\caption{Classificação Multirrótulo no Teste Cego ($n=200$, suporte $=346$).}
+\label{tab:cls}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\hline
+\textbf{Classe / Média} & \textbf{Acur.} & \textbf{Prec.} & \textbf{Recall} & \textbf{F1} & \textbf{Sup.} \\
+\hline
+Violão Acústico & $96{,}50\%$ & $1{,}0000$ & $0{,}9593$ & $0{,}9792$ & 172 \\
+Guitarra Elétrica & $93{,}00\%$ & $0{,}9819$ & $0{,}9368$ & $0{,}9588$ & 174 \\
+\hline
+Micro Avg & -- & $0{,}9909$ & $0{,}9480$ & $0{,}9690$ & 346 \\
+Macro Avg & -- & $\mathbf{0{,}9910}$ & $\mathbf{0{,}9480}$ & $\mathbf{0{,}9690}$ & 346 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\columnwidth]{checkpoints/exp3_cirm_perceptual_4s_60ep/matriz_confusao.png}
+\caption{Matrizes de confusão no conjunto de teste cego ($n=200$) para detecção multirrótulo de Violão Acústico e Guitarra Elétrica.}
+\label{fig:cm}
+\end{figure}
+
+Para medir o ganho isolado do pós-processamento estéreo sem mexer nos pesos treinados, foram testados $10$ pares de $10\text{ s}$ do conjunto \texttt{test} do \textit{Slakh2100-redux} em seis cenários de estéreo na RTX 5060 (Tabela~\ref{tab:mwf}). Em todos os testes, o algoritmo rodou sem erros numéricos (zero \texttt{NaN}), preservou a soma original da mistura ($\text{MAE} = 0{,}00036$ em \texttt{PCM\_16}) e levou cerca de $0{,}35\text{ s}$ para cada $10\text{ s}$ de áudio estéreo ($\approx 6\text{--}8\text{ s}$ para uma música de $3$ minutos).
+
+\begin{table*}[t]
+\centering
+\caption{Teste do Pós-Processamento Estéreo (Shift Trick $4\times$ + Stereo MWF $2\times 2$, $n_{\text{iter}}=3$) sobre o Modelo Final (10 Pares de 10 s do Conjunto de Teste, SI-SDR Estéreo Médio em dB).}
+\label{tab:mwf}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccc}
+\hline
+\textbf{Cenário de Mistura Estéreo} & \textbf{Base ($1\times$ + Wiener) V / G} & \textbf{Proposto ($4\times$ + MWF) V / G} & \textbf{Ganho Médio} \\
+\hline
+Solo + Polifônico, \textit{pan} 65/35 ($3\text{ s}$ V + $4\text{ s}$ V+G + $3\text{ s}$ G)$^{\ddagger}$ & $8{,}97$ / $6{,}47$ & $\mathbf{14{,}86}$ / $\mathbf{13{,}08}$ & $\mathbf{+6{,}25\text{ dB}}$ \\
+\textit{Pan} amplo (80/20 vs. 20/80) & $8{,}19$ / $9{,}74$ & $\mathbf{12{,}52}$ / $\mathbf{15{,}08}$ & $\mathbf{+4{,}84\text{ dB}}$ \\
+\textit{Pan} leve contínuo (65/35 vs. 35/65) & $8{,}62$ / $12{,}74$ & $\mathbf{11{,}87}$ / $\mathbf{16{,}33}$ & $\mathbf{+3{,}42\text{ dB}}$ \\
+Estéreo realista (\textit{pan} leve + atraso Haas e reflexões) & $8{,}95$ / $13{,}19^{*}$ & $\mathbf{11{,}76}$ / $\mathbf{16{,}05}$ & $\mathbf{+2{,}83\text{ dB}}$ \\
+\textit{Pan} quase central (55/45 vs. 45/55) & $8{,}80$ / $13{,}26^{*}$ & $\mathbf{10{,}93}$ / $\mathbf{14{,}94}$ & $\mathbf{+1{,}90\text{ dB}}$ \\
+Mono / \textit{Dual-mono} ($L \equiv R$, \textit{fallback} automático) & $8{,}75$ / $13{,}26$ & $8{,}83$ / $13{,}35^{\dagger}$ & $+0{,}08\text{ dB}$ \\
+\hline
+\multicolumn{4}{l}{\scriptsize $^{\ddagger}$Medido apenas nos 4 s simultâneos. $^{*}$Comparado contra $4\times$ + \texttt{none} (cIRM pura). $^{\dagger}$\textit{Fallback} automático para Wiener por canal ($L \equiv R$).}
+\end{tabular}
+\end{table*}
+
+% 8. Análises dos Resultados
+\section{Análises dos Resultados e Discussão}\label{sec:analises}
+
+\subsection{Comparação entre os Experimentos (Ablação)}
+Na Tabela~\ref{tab:ablacao}, dobrar a resolução de frequência ($N_{\text{FFT}}=2048$) e usar entrada \texttt{log1p} no \textit{exp2} já elevou o F1 do violão de $96{,}39\%$ para $97{,}92\%$, pois ficou mais fácil enxergar ataques de palheta e harmônicos agudos. Porém, $30$ épocas com máscara real e L1 linear não bastaram para a rede convergir em uma grade com o dobro de frequências, derrubando o SI-SDR polifônico para $7{,}02\text{ / }8{,}04\text{ dB}$. No \textit{exp3}, juntar máscara complexa cIRM, perda perceptiva multirresolução com erro na forma de onda, janelas de $4\text{ s}$ e $60$ épocas resolveu esse problema e trouxe ganhos de $\mathbf{+1{,}77\text{ dB}}$ no violão e $\mathbf{+1{,}63\text{ dB}}$ na guitarra nos trechos polifônicos $[1,1]$ frente ao \textit{baseline}, mantendo o áudio muito limpo nos solos ($39{,}25\text{ dB}$ e $37{,}69\text{ dB}$).
+
+\subsection{Desempenho do Classificador Multirrótulo}
+O classificador do gargalo atingiu precisão de $100{,}00\%$ no violão ($0$ falsos positivos em $28$ amostras ausentes) e $98{,}19\%$ na guitarra ($3$ falsos positivos), com F1 macro de $96{,}90\%$ e \textit{Exact Match} de $90{,}00\%$. Ter tão poucos falsos positivos evita detecções falsas de instrumentos que não estão tocando, o que é útil quando se usam as probabilidades $[p_v, p_g]$ para silenciar automaticamente canais vazios em aplicações práticas.
+
+\subsection{Impacto do Pós-Processamento Estéreo}
+A Tabela~\ref{tab:mwf} mostra que o Stereo MWF $2\times 2$ complementa bem a U-Net treinada em mono, com ganhos maiores conforme cresce a separação entre os lados esquerdo e direito: $+1{,}90\text{ dB}$ mesmo com \textit{pan} bem próximo do centro ($55/45$), $+2{,}83\text{ dB}$ em estéreo realista com atraso Haas e reflexões, $+3{,}42\text{ dB}$ em \textit{pan} leve e $+4{,}84\text{ dB}$ em \textit{pan} amplo. O maior ganho ($\mathbf{+6{,}25\text{ dB}}$) aparece no cenário \textit{Solo + Polifônico}, parecido com músicas reais em que os instrumentos se alternam antes de tocar juntos, permitindo ao algoritmo EM estimar bem $R_v(f)$ e $R_g(f)$ sem retreinar a rede. Em faixas mono ou \textit{dual-mono}, a troca automática para o filtro por canal mantém o resultado estável ($+0{,}08\text{ dB}$) sem gerar ruído.
+
+\subsection{Contexto na Literatura e Limitações Atuais}
+Na literatura recente para separação além dos quatro \textit{stems} tradicionais, ganham espaço modelos flexíveis baseados em consultas, como o método de Consultas Hiperelipsoidais (\textit{Query-by-Region}) de Watcharasupat e Lerch~\cite{watcharasupat2025}, testado em músicas completas da base real \textit{MoisesDB}~\cite{pereira2023}. Os números não são diretamente comparáveis, porque~\cite{watcharasupat2025} atua em faixas completas a $44{,}1\text{ kHz}$ com bateria, baixo, voz e teclados (usando SNR mediano e métricas de projeção de áudio), enquanto aqui se avaliam misturas de violão e guitarra a $16\text{ kHz}$ no \textit{Slakh2100-redux} via SI-SDR médio e classificação de presença. Ainda assim, fica claro que as duas ideias se complementam: modelos por consulta oferecem flexibilidade para dezenas de classes, mas sofrem mais vazamento entre instrumentos de timbre parecido; já um modelo especialista focado nesse par, somado ao MWF estéreo, funciona bem como uma etapa leve de refinamento após separadores genéricos como o Demucs~\cite{defossez2021}.
+
+Três limitações atuais precisam ser apontadas: (i) a taxa de $16\text{ kHz}$ limita o áudio a $8\text{ kHz}$, cortando o brilho mais agudo das cordas acima desse valor; (ii) em gravações totalmente em mono ou com os dois instrumentos no mesmo ponto central, o MWF cai para o filtro por canal e o resultado depende só da U-Net; e (iii) o treino em \textit{stems} sintetizados (\textit{Slakh2100-redux}) cria diferença de domínio em relação a gravações reais microfonadas com reverberação de sala e eventuais resíduos vindos do separador genérico.
+
+Na prática, os testes de escuta em músicas reais confirmaram esse limite: em trechos nos quais violão e guitarra tocam separados e de forma alternada, a identificação auditiva dos dois instrumentos ficou clara; porém, quando ambos tocam juntos no mesmo instante, ainda restam resquícios de um instrumento na faixa do outro. Esse comportamento reflete diretamente a diferença entre as métricas de solo ($38\text{--}39\text{ dB}$) e de trechos polifônicos ($9{,}5\text{--}10{,}4\text{ dB}$), indicando que o isolamento totalmente limpo em arranjos simultâneos ainda é o principal desafio para o uso prático.
+
+% 9. Conclusões
+\section{Conclusões}\label{sec:conclusoes}
+Este trabalho apresentou e avaliou a \textit{GuitarSeparatorUNet}, uma U-Net 2D complexa multitarefa com máscaras cIRM e perda perceptiva multirresolução para separar e classificar violão acústico e guitarra elétrica em áudio polifônico. Os experimentos no conjunto de teste cego do \textit{Slakh2100-redux} confirmaram ganhos claros em relação ao \textit{baseline} de máscara real, alcançando SI-SDR polifônico de $9{,}47\text{ dB}$ (violão) e $10{,}37\text{ dB}$ (guitarra), SI-SDR geral de $15{,}18\text{ dB}$ e $15{,}74\text{ dB}$, \textit{Exact Match} de $90{,}00\%$ e F1 macro de $96{,}90\%$. Em músicas completas, o pós-processamento com \textit{Shift Trick} e Stereo MWF $2\times 2$ com EM exato somou até $+6{,}25\text{ dB}$ de SI-SDR sem exigir retreinamento e com execução rápida em GPU doméstica. Ainda assim, nos testes auditivos práticos, a separação se mostrou clara em trechos alternados, mas manteve resquícios audíveis entre as faixas quando os dois instrumentos tocam simultaneamente.
+
+Como trabalhos futuros, pretende-se: (i) aumentar a taxa de amostragem para $44{,}1\text{ kHz}$; (ii) testar blocos TFC-TDF ou redes recorrentes de banda dupla (\textit{Band-Split RNN}) para reduzir resquícios em trechos simultâneos e misturas gravadas em mono; e (iii) fazer ajuste fino e avaliação quantitativa em bases de gravações reais multipista, como o \textit{MoisesDB}~\cite{pereira2023}.
+
+% 10. Referências
+\begin{thebibliography}{10}
+
+\bibitem{defossez2021}
+A. Défossez, ``Hybrid spectrogram and waveform source separation,'' em \textit{Proc. ISMIR MDX Workshop}, 2021.
+
+\bibitem{manilow2019}
+E. Manilow, G. Wichern, P. Seetharaman, e J. Le Roux, ``Cutting music source separation some Slakh: A dataset to study the impact of training data quality and quantity,'' em \textit{Proc. IEEE WASPAA}, 2019, pp. 45--49.
+
+\bibitem{jansson2017}
+A. Jansson, E. Humphrey, N. Montecchio, R. Bittner, A. Kumar, e T. Weyde, ``Singing voice separation with deep U-Net convolutional networks,'' em \textit{Proc. ISMIR}, 2017, pp. 745--751.
+
+\bibitem{williamson2016}
+D. S. Williamson, Y. Wang, e D. Wang, ``Complex ratio masking for monaural speech separation,'' \textit{IEEE/ACM Trans. Audio, Speech, Lang. Process.}, vol. 24, no. 3, pp. 483--492, 2016.
+
+\bibitem{yamamoto2020}
+R. Yamamoto, E. Song, e J.-M. Kim, ``Parallel WaveGAN: A fast waveform generation model based on generative adversarial networks with multi-resolution spectrogram,'' em \textit{Proc. IEEE ICASSP}, 2020, pp. 6199--6203.
+
+\bibitem{nugraha2016}
+A. A. Nugraha, A. Liutkus, e E. Vincent, ``Multichannel audio source separation with deep neural networks,'' \textit{IEEE/ACM Trans. Audio, Speech, Lang. Process.}, vol. 24, no. 9, pp. 1652--1664, 2016.
+
+\bibitem{stoter2019}
+F.-R. Stöter, S. Uhlich, A. Liutkus, e Y. Mitsufuji, ``Open-Unmix -- A reference implementation for music source separation,'' \textit{J. Open Source Softw.}, vol. 4, no. 41, p. 1667, 2019.
+
+\bibitem{leroux2019}
+J. Le Roux, S. Wisdom, H. Erdogan, e J. R. Hershey, ``SDR -- Half-baked or well done?,'' em \textit{Proc. IEEE ICASSP}, 2019, pp. 626--630.
+
+\bibitem{watcharasupat2025}
+K. N. Watcharasupat e A. Lerch, ``Separate this, and all of these things around it: Music source separation via hyperellipsoidal queries,'' \textit{arXiv preprint arXiv:2501.16171}, 2025.
+
+\bibitem{pereira2023}
+I. Pereira, F. Araújo, F. Korzeniowski, e R. Vogl, ``MoisesDB: A dataset for source separation beyond 4-stems,'' em \textit{Proc. ISMIR}, 2023, pp. 619--626.
+
+\end{thebibliography}
+
+\end{document}
